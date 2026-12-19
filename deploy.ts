@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { load } from "https://deno.land/std@0.224.0/dotenv/mod.ts";
 
 // 加载 .env 文件（如果存在）
@@ -15,8 +14,8 @@ try {
   console.log("ℹ️ .env file not found, using environment variables instead");
 }
 
-const webappUrlsString =
-  env.WEBAPP_URLS || Deno.env.get("WEBAPP_URLS") || "http://localhost:5173";
+const webappUrlsString = env.WEBAPP_URLS || Deno.env.get("WEBAPP_URLS") ||
+  "http://localhost:5173";
 const webappUrls = webappUrlsString.split(",").map((url: string) => url.trim());
 console.log("允许的 Web 应用 URL:", webappUrls);
 
@@ -45,16 +44,15 @@ async function handleRequest(request: Request): Promise<Response> {
   // 检查是否提供了有效的 URL
   if (!pathname) {
     return new Response(
-      "请在路径中提供目标 URL\n例如: /https://osu.ppy.sh/api/get_beatmaps?k=&s=114514",
+      "osynic-cors is running. Append https://osu.ppy.sh/... to the path.",
       {
-        status: 400,
+        status: 200,
         headers: {
           "Access-Control-Allow-Origin": allowOrigin,
         },
       },
     );
   }
-
   if (!pathname.startsWith("https://osu.ppy.sh/")) {
     return new Response(
       "请在路径中提供正确的osu!api调用 \n例如: /https://osu.ppy.sh/api/get_beatmaps?k=&s=114514",
@@ -161,19 +159,16 @@ async function handleRequest(request: Request): Promise<Response> {
     });
   } catch (error) {
     console.error("代理错误:", error);
-    return new Response(`代理错误: ${error.message}`, {
-      status: 500,
-      headers: {
-        "Access-Control-Allow-Origin": allowOrigin,
+    return new Response(
+      `代理错误: ${error instanceof Error ? error.message : String(error)}`,
+      {
+        status: 500,
+        headers: {
+          "Access-Control-Allow-Origin": allowOrigin,
+        },
       },
-    });
+    );
   }
 }
 
-// 修改这里：监听所有网络接口 (0.0.0.0) 而不是 localhost
-const port = Number(Deno.env.get("PORT") || 8000);
-console.log(`CORS 代理服务器已启动 on port ${port}`);
-serve(handleRequest, {
-  hostname: "0.0.0.0",
-  port: port,
-});
+Deno.serve(handleRequest);
