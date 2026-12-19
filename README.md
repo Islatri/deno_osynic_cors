@@ -1,168 +1,189 @@
-<!-- markdownlint-disable MD029 -->
-# osynic-cors.deno.dev - OSU API CORS 代理服务
+# osynic-cors — OSU API CORS 代理服务
 
 [中文版本](README.md) | [English Version](README_EN.md)
 
 ## 项目简介
 
-osynic-cors.deno.dev 是一个专门为 OSU API 设计的 CORS 代理服务器，基于 Deno 和 Deno Deploy 构建。该服务解决了浏览器端直接访问 OSU API 时可能遇到的跨域问题，使前端应用能够顺利地与 OSU API 进行交互。
+osynic-cors 是一个专为 osu! API 设计的 CORS 代理服务器，基于 Deno 构建，运行在新
+Deno Deploy 平台。它解决浏览器直接访问 osu! API
+时的跨域问题，让前端应用可以正常调用 osu! API。
+
+- 生产地址：<https://osynic-cors.hakochest.deno.net>
+- 应用坐标：组织 `hakochest` / 应用 `osynic-cors`
+- 运行时入口：`deploy.ts`（原生 `Deno.serve`）
 
 ## 特性
 
-- 🚀 基于 Deno Deploy 搭建，快速且稳定
-- 🔒 安全的跨域请求处理
-- 🛡️ 域名白名单保护，仅允许指定来源的请求
-- 🔄 支持常见 HTTP 方法（GET, POST, PUT, DELETE, OPTIONS）
-- 📝 详细的请求日志记录
-- 🎯 专为 OSU API 优化
+- 🚀 运行在新 Deno Deploy，由平台 GitHub 集成自动构建和发布
+- 🔒 按 `Origin` 精确匹配 CORS 白名单
+- 🔄 支持常见 HTTP 方法（GET、POST、PUT、DELETE、OPTIONS）
+- 🩺 根路径返回 200 运行提示，兼容平台 warmup / 健康检查
+- 🎯 仅转发到 `https://osu.ppy.sh/` 下的地址
 
 ## 工作原理
 
-该代理服务接收来自客户端的请求，转发至 OSU API 服务器，并在返回响应时添加必要的 CORS 头信息，从而允许浏览器接受来自不同域的响应数据。
+代理服务接收客户端请求，校验目标地址后转发到 osu!
+API，并在返回响应时写入由本服务控制的 CORS 头。
 
-请求流程如下：
-
-```bash
-客户端 → osynic-cors.deno.dev → osu.ppy.sh/api → osynic-cors.deno.dev → 客户端
+```text
+客户端 → osynic-cors.hakochest.deno.net → osu.ppy.sh → 客户端
 ```
 
 ## 使用方法
 
 ### 基本用法
 
-将您的 OSU API 请求发送到以下格式的 URL：
+把原始 osu! API 请求的完整 URL 接在代理域名后面：
 
-```bash
-https://osynic-cors.deno.dev/https://osu.ppy.sh/api/您的API路径?您的参数
+```text
+https://osynic-cors.hakochest.deno.net/https://osu.ppy.sh/api/你的API路径?你的参数
 ```
 
 ### 示例
 
-获取谱面信息：
-
-```bash
-https://osynic-cors.deno.dev/https://osu.ppy.sh/api/get_beatmaps?k=您的API密钥&s=114514
+```text
+https://osynic-cors.hakochest.deno.net/https://osu.ppy.sh/api/get_beatmaps?k=你的API密钥&s=114514
 ```
 
 ### 注意事项
 
-- 请求 URL 必须以 `https://osu.ppy.sh/api/` 开头
-- 目前仅允许来自 `https://osynic-osuapi.deno.dev` 的跨域请求
-- 所有原始查询参数将被保留并传递给 OSU API
+- 路径必须以 `https://osu.ppy.sh/` 开头
+- 生产环境的 `WEBAPP_URLS` 白名单当前配置为
+  `https://osynic-osuapi.hakochest.deno.net`；未列入白名单的 `Origin` 不会收到
+  `Access-Control-Allow-Origin` 响应头
+- 代理 URL 上的查询参数会被保留并传给目标地址，同名参数以代理 URL 上的值为准
+- 上游的 `Access-Control-Allow-Origin` 等 CORS 头会被本服务的白名单结果覆盖
 
-## 错误处理
+## 接口行为
 
-服务器会返回以下错误：
+| 请求                                  | 响应                                                  |
+| ------------------------------------- | ----------------------------------------------------- |
+| `GET /`                               | `200`，返回运行提示，用于健康检查                     |
+| `OPTIONS /https://osu.ppy.sh/...`     | `204`，返回预检所需的 CORS 头                         |
+| 其他方法 `/https://osu.ppy.sh/...`    | 转发到 osu!，原样返回上游状态码并附加本服务的 CORS 头 |
+| 不以 `https://osu.ppy.sh/` 开头的路径 | `400`                                                 |
+| 代理过程中的内部错误                  | `500`                                                 |
 
-- **400 错误**：当请求路径格式不正确时
-- **500 错误**：当代理过程中发生内部错误时
+## 部署（新 Deno Deploy）
 
-## 部署说明
+Deno Deploy Classic 已关停，`deployctl` 和旧 `deno.land/std/http` 的 `serve()`
+部署链路不再适用。本项目使用原生 `Deno.serve()`，由新 Deno Deploy 托管。
 
-### 在 Deno Deploy 上部署
+### 自动发布（推荐）
 
-1. 创建一个 Deno Deploy 项目
-2. 上传此代码或连接到您的 GitHub 代码库
-3. 部署完成后，您将获得一个 `*.deno.dev` 的域名
+仓库已连接新 Deno Deploy 的 GitHub 集成：
+
+- **Pull Request**：平台生成 Preview 构建，并回报形如
+  `deploy/hakochest/osynic-cors` 的检查；不会更新生产环境。
+- **合并到 `main`**：平台自动构建并生成新的 Production revision，状态为 `routed`
+  后上线。
+- 本仓库不使用 GitHub Actions 发布，也不需要 `deployctl`。
+
+### 手动发布
+
+需要先安装 Deno 2.7+ 并完成 `deno deploy`
+登录（或为当前进程设置具有目标组织权限的 `DENO_DEPLOY_TOKEN`）：
+
+```bash
+deno --version
+deno deploy whoami --json --non-interactive
+deno deploy . --org hakochest --app osynic-cors --prod --json --non-interactive
+```
+
+> [!NOTE]
+> 免费组织有部署频率限制，失败尝试也计数。请先在本地通过检查，再执行生产发布；`deno deploy`
+> 可能会把 org/app 写回 `deno.json`，提交前请检查 `git diff`。
+
+### 环境变量
+
+| 环境变量      | 说明                                | 示例                                           | 是否必需 |
+| ------------- | ----------------------------------- | ---------------------------------------------- | -------- |
+| `WEBAPP_URLS` | CORS 白名单，多个 Origin 用逗号分隔 | `http://localhost:5173,https://yourdomain.com` | 否       |
+
+- 未设置时默认值为 `http://localhost:5173`
+- 逗号前后的空格会被清理；空值会回退为 `*`（仅建议本地开发使用）
+- 生产环境不使用仓库里的 `.env` 文件，请在平台侧配置 `WEBAPP_URLS`：
+
+```bash
+deno deploy env list --org hakochest --app osynic-cors --json --non-interactive
+deno deploy env update-value WEBAPP_URLS "https://osynic-osuapi.hakochest.deno.net" --org hakochest --app osynic-cors --json --non-interactive
+```
 
 ### 本地开发
 
-1. 安装 [Deno](https://deno.land/)
+1. 安装 [Deno](https://deno.land/) 2.7+
 2. 克隆代码库
-3. 在项目目录下运行相应命令：
-
-#### 使用任务命令（推荐）
+3. 如需测试白名单配置，复制 `.env.example` 为 `.env` 并修改 `WEBAPP_URLS`
+4. 在项目目录运行：
 
 ```bash
-# 启动本地调试服务器（运行 proxy_server.ts）
+# 本地调试服务器（proxy_server.ts，http://localhost:8000，允许所有 Origin）
 deno task dev
 
-# 运行部署版本（Deno Deploy）
-deno task deploy
+# 以生产入口在本机运行（deploy.ts，读取 .env / 环境变量）
+deno task start
 
-# 代码格式化
-deno task fmt
-
-# 代码检查
-deno task lint
+# 单元测试
+deno task test
 
 # 类型检查
 deno task check
+
+# 代码检查与格式化
+deno task lint
+deno task fmt
 ```
 
-#### 直接运行（不使用任务）
+- `proxy_server.ts` 与 `deploy.ts` 共用 `handler.ts` 中的代理逻辑
+- `proxy_server.ts` 默认允许所有 Origin（`*`），仅适合本地开发
+- `deploy.ts` 从 `WEBAPP_URLS` 读取精确白名单，默认值是 `http://localhost:5173`
+
+### 发布后验证
 
 ```bash
-# 本地调试
-deno run --allow-net proxy_server.ts
+# 健康检查：200
+curl -i https://osynic-cors.hakochest.deno.net/
 
-# 部署版本
-deno run --allow-net deploy.ts
+# 非法目标：400
+curl -i https://osynic-cors.hakochest.deno.net/not-osu
+
+# 预检：204，且回显允许的 Origin
+curl -i -X OPTIONS \
+  -H "Origin: https://osynic-osuapi.hakochest.deno.net" \
+  https://osynic-cors.hakochest.deno.net/https://osu.ppy.sh/api/get_beatmaps
 ```
 
-### 环境变量配置
+平台侧可用以下命令确认最新 Production revision 为 `routed`：
 
-本项目支持通过 `.env` 文件或环境变量进行配置。创建或编辑项目根目录下的 `.env` 文件：
-
-```properties
-# 你的 Web 应用 URL (CORS 白名单)，多个 URL 请用逗号分隔
-WEBAPP_URLS=http://localhost:5173,https://yourdomain.com
+```bash
+deno deploy apps get --org hakochest --app osynic-cors --json --non-interactive
+deno deploy deployments list --org hakochest --app osynic-cors --limit 5 --json --non-interactive
 ```
 
-**环境变量说明：**
+## 运维与生命周期
 
-| 环境变量 | 说明 | 示例值 | 是否必需 |
-|---------|------|-------|--------|
-| `WEBAPP_URLS` | Web 应用 URL 白名单，多个 URL 用逗号分隔 | `http://localhost:5173,https://yourdomain.com` | 否 |
-
-- 如果未设置 `WEBAPP_URLS`，默认值为 `http://localhost:5173`
-- 支持多个域名，使用逗号分隔（逗号前后的空格会被自动清理）
-- 生产环境强烈建议设置具体的域名白名单而非使用通配符
-
-### 本地调试配置
-
-- 服务器将在 `http://localhost:8000` 启动
-- 访问示例：`http://localhost:8000/https://osu.ppy.sh/api/get_beatmaps?k=YOUR_KEY&s=114514`
-- `proxy_server.ts` 默认允许所有源站（`ALLOWED_ORIGINS = ["*"]`），适合开发用
-
-### 配置源站白名单
-
-在部署到 Deno Deploy 时，系统会自动读取 `.env` 文件中的 `WEBAPP_URLS` 来配置白名单。如需手动配置，可在 `proxy_server.ts` 或 `deploy.ts` 中修改 `ALLOWED_ORIGINS`：
-
-```typescript
-// 开发环境：允许所有源站
-const ALLOWED_ORIGINS = ["*"];
-
-// 生产环境：限制特定源站（推荐）
-const ALLOWED_ORIGINS = ["https://yourdomain.com", "http://localhost:3000"];
-```
+- 新 Deno Deploy 官方计划在 **2027-04**
+  日落（生命周期信息核对日期：2026-12-19），当前托管不是永久方案。
+- 入口只依赖 Web 标准 `Request` / `Response` /
+  `Deno.serve`，保持无状态，便于再次迁移。
+- 下一次迁移的触发条件：官方公布停服/冻结时间表、平台功能或限制变化、或可用性持续下降。届时替换入口适配，并同步更新域名、`WEBAPP_URLS`
+  白名单与文档。
 
 ## 安全性考虑
 
-- 此代理服务器应限制允许的源站以防止滥用
-- 在生产环境中，建议不要使用 `*` 作为允许的源站
-- 服务不存储或记录 API 密钥等敏感信息
-
-## 贡献指南
-
-欢迎提交 Issue 和 Pull Request 来改进此项目。提交前请确保：
-
-1. 代码遵循现有的代码风格
-2. 添加必要的注释和文档
-3. 测试您的更改
+- 生产环境应使用明确的 `WEBAPP_URLS` 白名单，不要使用 `*`
+- 代理只转发到 `https://osu.ppy.sh/`，不会成为任意 URL 的开放代理
+- 服务不存储或记录 API 密钥；请勿在公开 Issue 中粘贴密钥
 
 ## 相关项目
 
-- [osynic-osuapi.deno.dev](https://osynic-osuapi.deno.dev) - 使用此代理服务的 OSU API 前端应用
+- [osynic-osuapi](https://osynic-osuapi.hakochest.deno.net) - 使用此代理服务的
+  OSU API 前端应用
 
 ## 许可证
 
-待定 - 请联系项目作者确认许可证信息
-
-## 联系方式
-
-如有问题或建议，请通过 GitHub 联系项目维护者。
+[MIT](LICENSE)
 
 ---
 
-*此项目仅用于学习和研究目的，与 osu! 官方无关。*
+_此项目仅用于学习和研究目的，与 osu! 官方无关。_
